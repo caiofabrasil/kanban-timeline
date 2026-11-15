@@ -15627,3 +15627,265 @@ svg.leaflet-image-layer.leaflet-interactive path {
     font-weight: 800;
     color: #f59e0b;
 }
+
+/* ================================================================
+   ESTUDOS (hub de planos) + FOCO DA SEMANA (aba Hábitos)
+   ================================================================ */
+
+.kt-studies-view {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: row;
+    overflow: hidden;
+}
+
+.kt-studies-hub {
+    flex: 0 0 280px;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 12px 24px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border-right: 1px solid var(--background-modifier-border);
+    box-sizing: border-box;
+}
+
+.kt-studies-hub-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.kt-studies-main.kt-goals-view {
+    max-width: none;
+    margin: 0;
+    flex: 1;
+    min-width: 0;
+}
+
+.kt-study-card {
+    --study-color: #f59e0b;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--background-modifier-border);
+    border-left: 4px solid var(--study-color);
+    background: var(--background-secondary);
+    color: var(--text-normal);
+    cursor: pointer;
+}
+
+.kt-study-card:hover { background: var(--background-modifier-hover); }
+
+.kt-study-card.is-selected {
+    border-color: var(--study-color);
+    background: var(--background-modifier-hover);
+}
+
+.kt-study-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.kt-study-card-name {
+    font-weight: 700;
+    font-size: 13.5px;
+    overflow-wrap: anywhere;
+}
+
+.kt-study-star {
+    font-size: 16px;
+    line-height: 1;
+    color: var(--text-faint);
+    cursor: pointer;
+}
+
+.kt-study-star:hover { color: #f59e0b; }
+.kt-study-star.is-active { color: #f59e0b; }
+
+.kt-study-card-bar {
+    height: 5px;
+    border-radius: 3px;
+    background: var(--background-modifier-border);
+    overflow: hidden;
+}
+
+.kt-study-card-fill {
+    height: 100%;
+    background: var(--study-color);
+}
+
+.kt-study-card-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.kt-study-card-phase {
+    font-size: 11px;
+    color: var(--text-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kt-study-phases {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.kt-study-phase {
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 8px;
+    background: var(--background-primary);
+    color: var(--text-normal);
+}
+
+.kt-study-phase.is-current { border-color: #f59e0b; }
+.kt-study-phase.is-complete .kt-study-phase-title { color: var(--text-muted); }
+
+.kt-study-phase-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    cursor: pointer;
+}
+
+.kt-study-phase-head:hover { background: var(--background-modifier-hover); }
+.kt-study-phase-head:hover .kt-goal-actions { opacity: 1; }
+
+.kt-study-phase-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 700;
+    font-size: 13.5px;
+    overflow-wrap: anywhere;
+}
+
+.kt-study-current-tag {
+    color: #f59e0b;
+    background: rgba(245, 158, 11, 0.14);
+    font-weight: 700;
+}
+
+.kt-study-phase-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 12px 12px;
+}
+
+.kt-study-add-phase {
+    align-self: flex-start;
+}
+
+.kt-focus-section {
+    margin-top: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.kt-focus-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.kt-focus-header-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.kt-focus-heading {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+.kt-focus-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f59e0b;
+    cursor: pointer;
+}
+
+.kt-focus-desc,
+.kt-focus-sub,
+.kt-focus-stats {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.kt-focus-desc { white-space: pre-wrap; cursor: pointer; }
+
+.kt-focus-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.kt-focus-carry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px dashed rgba(245, 158, 11, 0.6);
+    background: rgba(245, 158, 11, 0.08);
+    color: var(--text-normal);
+    font-size: 12.5px;
+}
+
+.kt-td-focus-info { min-width: 220px; }
+
+.kt-focus-item-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
+}
+
+.kt-focus-item-info.kt-dragging { opacity: 0.5; }
+
+.kt-focus-empty {
+    text-align: center;
+    color: var(--text-faint);
+    padding: 14px;
+}
+
+.kt-focus-add { margin-top: 2px; }
+
+/* ===== Project Links Modal (Ctrl+Shift+P) ===== */
+.kt-plinks-modal { width: min(720px, 92vw); }
+.kt-plinks-heading { margin: 0 0 10px; font-size: 1.05em; }
+.kt-plinks-search { width: 100%; margin-bottom: 12px; }
+.kt-plinks-list { max-height: 65vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 4px; }
+.kt-plinks-group { border-left: 3px solid var(--proj-card-color); padding-left: 10px; }
+.kt-plinks-group-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-weight: 600; }
+.kt-plinks-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.kt-plinks-group-tag { font-size: 0.75em; font-weight: 500; color: var(--proj-card-color); border: 1px solid var(--proj-card-color); border-radius: 10px; padding: 0 7px; }
+.kt-plinks-group-count { font-size: 0.8em; color: var(--text-muted); font-weight: 400; }
+.kt-plinks-item { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 6px; cursor: pointer; background: var(--background-secondary); margin-bottom: 4px; }
+.kt-plinks-item.is-selected { background: var(--background-modifier-hover); outline: 1px solid var(--proj-card-color); }
+.kt-plinks-item-icon { font-size: 1.1em; flex-shrink: 0; }
+.kt-plinks-item-text { display: flex; flex-direction: column; min-width: 0; }
+.kt-plinks-item-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kt-plinks-item-sub { font-size: 0.78em; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kt-plinks-empty { font-size: 0.85em; color: var(--text-muted); padding: 4px 0; }

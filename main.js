@@ -1,6 +1,6 @@
 /*
  * Kanban Timeline & Timeblocking Plugin for Obsidian
- * Objetivo da Semana + Timeblocking Vertical Diário
+ * Estudos + Timeblocking Vertical Diário
  * Sincronizado com o Obsidian Kanban via metadados no arquivo .md
  *
  * Metadados suportados:
@@ -3722,6 +3722,144 @@ class ProjectResourceModal extends obsidian.Modal {
             if (this.onSave) await this.onSave();
             new obsidian.Notice(`Recurso "${title}" salvo com sucesso!`);
         };
+    }
+
+    onClose() {
+        this.contentEl.empty();
+    }
+}
+
+// ================================================================
+// PROJECT LINKS MODAL (Ctrl+Shift+P — todos os Documentos & Links por projeto)
+// ================================================================
+
+class ProjectLinksModal extends obsidian.Modal {
+    constructor(app, plugin) {
+        super(app);
+        this.plugin = plugin;
+        this.query = '';
+        this.selectedIndex = 0;
+        this.visibleItems = [];
+    }
+
+    onOpen() {
+        this.modalEl.addClass('kt-plinks-modal');
+        const { contentEl } = this;
+        contentEl.empty();
+
+        contentEl.createEl('h3', { cls: 'kt-plinks-heading', text: '📎 Documentos & Links dos Projetos' });
+
+        const input = contentEl.createEl('input', {
+            type: 'text',
+            cls: 'kt-plinks-search',
+            attr: { placeholder: 'Filtrar por projeto, título, nota ou URL...' }
+        });
+        this.listEl = contentEl.createDiv('kt-plinks-list');
+
+        input.addEventListener('input', () => {
+            this.query = input.value.trim().toLowerCase();
+            this.selectedIndex = 0;
+            this.renderList();
+        });
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!this.visibleItems.length) return;
+                const delta = e.key === 'ArrowDown' ? 1 : -1;
+                this.selectedIndex = (this.selectedIndex + delta + this.visibleItems.length) % this.visibleItems.length;
+                this.updateSelection();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const item = this.visibleItems[this.selectedIndex];
+                if (item) this.openResource(item.res.url);
+            }
+        });
+
+        this.renderList();
+        window.setTimeout(() => input.focus(), 0);
+    }
+
+    matches(project, res) {
+        if (!this.query) return true;
+        return [project.name, project.tag, res.title, res.note, res.url]
+            .some(v => v && String(v).toLowerCase().includes(this.query));
+    }
+
+    renderList() {
+        this.listEl.empty();
+        this.visibleItems = [];
+        const projects = this.plugin.settings.projects || [];
+
+        projects.forEach(project => {
+            const resources = (project.resources || []).filter(res => this.matches(project, res));
+            if (this.query && resources.length === 0) return;
+
+            const group = this.listEl.createDiv('kt-plinks-group');
+            group.style.setProperty('--proj-card-color', project.color || '#6366f1');
+
+            const header = group.createDiv('kt-plinks-group-header');
+            const dot = header.createSpan('kt-plinks-dot');
+            dot.style.backgroundColor = project.color || '#6366f1';
+            header.createSpan({ cls: 'kt-plinks-group-name', text: project.name || 'Sem nome' });
+            if (project.tag) header.createSpan({ cls: 'kt-plinks-group-tag', text: project.tag });
+            header.createSpan({ cls: 'kt-plinks-group-count', text: `(${(project.resources || []).length})` });
+
+            if (resources.length === 0) {
+                group.createDiv({ cls: 'kt-plinks-empty', text: 'Nenhum documento ou link adicionado.' });
+                return;
+            }
+
+            resources.forEach(res => {
+                const idx = this.visibleItems.length;
+                const meta = getResourceMeta(res.url);
+                const icon = res.type && res.type !== 'auto' ? getTypeIcon(res.type) : meta.icon;
+
+                const item = group.createDiv('kt-plinks-item');
+                item.title = res.url;
+                item.createSpan({ cls: 'kt-plinks-item-icon', text: icon });
+                const text = item.createDiv('kt-plinks-item-text');
+                text.createSpan({ cls: 'kt-plinks-item-title', text: res.title || res.url });
+                text.createSpan({ cls: 'kt-plinks-item-sub', text: res.note || this.subtitleFor(res.url) });
+
+                item.addEventListener('mouseenter', () => {
+                    this.selectedIndex = idx;
+                    this.updateSelection();
+                });
+                item.addEventListener('click', () => this.openResource(res.url));
+                this.visibleItems.push({ el: item, res });
+            });
+        });
+
+        if (!this.listEl.childElementCount) {
+            this.listEl.createDiv({ cls: 'kt-plinks-empty', text: 'Nenhum resultado.' });
+        }
+        this.updateSelection();
+    }
+
+    subtitleFor(url) {
+        try {
+            if (/^https?:\/\//i.test(url)) return new URL(url).hostname.replace(/^www\./, '');
+            return url.split('/').pop() || url;
+        } catch (e) {
+            return url;
+        }
+    }
+
+    updateSelection() {
+        this.visibleItems.forEach((item, i) => item.el.toggleClass('is-selected', i === this.selectedIndex));
+        const sel = this.visibleItems[this.selectedIndex];
+        if (sel) sel.el.scrollIntoView({ block: 'nearest' });
+    }
+
+    openResource(urlOrPath) {
+        if (!urlOrPath) return;
+        const clean = urlOrPath.trim();
+        this.close();
+        if (/^https?:\/\//i.test(clean)) {
+            window.open(clean, '_blank');
+        } else {
+            this.app.workspace.openLinkText(clean, '', false);
+        }
     }
 
     onClose() {
@@ -12924,7 +13062,7 @@ class TimeBlockModal extends obsidian.Modal {
 }
 
 // ================================================================
-// OBJETIVO DA SEMANA (dados em settings.weeklyGoals, chave = segunda-feira YYYY-MM-DD)
+// FOCO DA SEMANA (settings.weeklyGoals, chave = segunda-feira YYYY-MM-DD) e ESTUDOS (settings.studies)
 // ================================================================
 
 const GOAL_ACCENT = '#f59e0b';
@@ -12987,6 +13125,91 @@ function goalLifetimeXp(goals) {
     return Object.values(goals || {}).reduce((sum, g) => sum + goalProgress(g).earned, 0);
 }
 
+const STUDY_KEY_PREFIX = 'study:';
+const STUDY_COLORS = ['#6366f1', '#06b6d4', '#22c55e', '#ec4899', '#f59e0b', '#8b5cf6'];
+
+function studyKey(planId, phaseId) {
+    return `${STUDY_KEY_PREFIX}${planId}:${phaseId}`;
+}
+
+function isStudyKey(key) {
+    return typeof key === 'string' && key.startsWith(STUDY_KEY_PREFIX);
+}
+
+function parseStudyKey(key) {
+    const [planId, phaseId] = key.slice(STUDY_KEY_PREFIX.length).split(':');
+    return { planId, phaseId };
+}
+
+function studyPlanProgress(plan) {
+    const r = { total: 0, earned: 0, items: 0, doneItems: 0, minutes: 0, pct: 0, complete: false };
+    ((plan && plan.phases) || []).forEach(phase => {
+        const p = goalProgress(phase);
+        r.total += p.total;
+        r.earned += p.earned;
+        r.items += p.items;
+        r.doneItems += p.doneItems;
+        r.minutes += p.minutes;
+    });
+    r.pct = r.total > 0 ? r.earned / r.total : 0;
+    r.complete = r.total > 0 && r.earned >= r.total;
+    return r;
+}
+
+function studyLifetimeXp(plans) {
+    return (plans || []).reduce((sum, p) => sum + studyPlanProgress(p).earned, 0);
+}
+
+function studyCurrentPhase(plan) {
+    const phases = (plan && plan.phases) || [];
+    return phases.find(f => f.id === plan.activePhaseId)
+        || phases.find(f => !goalProgress(f).complete)
+        || phases[0]
+        || null;
+}
+
+function focusDayCount(item) {
+    const days = item && item.days;
+    return days && typeof days === 'object' ? Object.values(days).filter(Boolean).length : 0;
+}
+
+// Antes de existir a aba Estudos, os planos longos (ex.: APEX) viviam em weeklyGoals, uma fase por semana.
+function migrateWeeklyGoalsToStudies(settings) {
+    const goals = settings.weeklyGoals || {};
+    const keys = Object.keys(goals).filter(k => goals[k]).sort();
+    if (keys.length === 0) return [];
+
+    const firstTitle = String(goals[keys[0]].title || '');
+    const name = firstTitle.split(/\s+(?:Sprint|Semana|Fase)\b/i)[0].trim() || 'Estudos';
+    const prefix = new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*', 'i');
+    const currentKey = goalWeekKey(new Date());
+
+    const phases = keys.map(k => {
+        const g = goals[k];
+        const title = String(g.title || '').replace(prefix, '').trim() || String(g.title || k);
+        return {
+            id: goalNewId('sf'),
+            title,
+            description: g.description || '',
+            legacyWeek: k,
+            tasks: Array.isArray(g.tasks) ? g.tasks : [],
+        };
+    });
+    const current = phases.filter(f => f.legacyWeek <= currentKey).pop() || phases[0];
+    const plan = {
+        id: goalNewId('sp'),
+        name,
+        description: '',
+        color: STUDY_COLORS[0],
+        createdAt: Date.now(),
+        activePhaseId: current.id,
+        phases,
+    };
+    settings.activeStudyId = plan.id;
+    settings.weeklyGoals = {};
+    return [plan];
+}
+
 class WeeklyGoalFormModal extends obsidian.Modal {
     constructor(app, opts, onSubmit) {
         super(app);
@@ -12998,7 +13221,7 @@ class WeeklyGoalFormModal extends obsidian.Modal {
         const { contentEl } = this;
         contentEl.addClass('kt-modal');
         contentEl.addClass('kt-goal-modal');
-        contentEl.createEl('h2', { text: this.opts.heading || 'Objetivo da Semana' });
+        contentEl.createEl('h2', { text: this.opts.heading || 'Estudos' });
         if (this.opts.message) {
             contentEl.createEl('p', { cls: 'kt-goal-modal-message', text: this.opts.message });
         }
@@ -15313,7 +15536,7 @@ kanban-plugin: basic
 
         const DOCK_VIEWS = [
             { id: 'calendar',  name: 'Calendário',   icon: '📅' },
-            { id: 'goals',     name: 'Objetivo da Semana', icon: '🎯' },
+            { id: 'goals',     name: 'Estudos', icon: '📚' },
             { id: 'timeblock', name: 'Timeblocking', icon: '⏰' },
             { id: 'kanban',    name: 'Kanban',       icon: '📋' },
             { id: 'projects',  name: 'Projetos',     icon: '💼' },
@@ -15674,7 +15897,7 @@ kanban-plugin: basic
         const tabs = tb.createDiv('kt-tabs');
 
         const calendarTab = tabs.createEl('button', { cls: 'kt-tab', text: 'Calendário' });
-        const goalsTab    = tabs.createEl('button', { cls: 'kt-tab', text: 'Objetivo da Semana' });
+        const goalsTab    = tabs.createEl('button', { cls: 'kt-tab', text: 'Estudos' });
         const timeTab     = tabs.createEl('button', { cls: 'kt-tab', text: 'Timeblocking' });
         const kanbanTab   = tabs.createEl('button', { cls: 'kt-tab', text: 'Kanban' });
         const projectsTab = tabs.createEl('button', { cls: 'kt-tab', text: 'Projetos' });
@@ -15769,7 +15992,7 @@ kanban-plugin: basic
         healthTab.onclick   = () => switchMainView('health');
 
         // Navigation (for Weekly Goals, Calendar, Timeblocking & Habits)
-        const showNav = this.hasActiveDockView('goals') || this.hasActiveDockView('calendar') || this.hasActiveDockView('timeblock') || this.hasActiveDockView('habits');
+        const showNav = this.hasActiveDockView('calendar') || this.hasActiveDockView('timeblock') || this.hasActiveDockView('habits');
         if (showNav) {
             const nav = tb.createDiv('kt-nav');
 
@@ -15997,11 +16220,11 @@ kanban-plugin: basic
             });
             menu.addSeparator();
             menu.addItem(item => {
-                item.setTitle('◫ Timeblocking + Objetivo da Semana (Lado a Lado)')
+                item.setTitle('◫ Timeblocking + Estudos (Lado a Lado)')
                     .onClick(() => this.applyDockPreset('tb-goals-h'));
             });
             menu.addItem(item => {
-                item.setTitle('⬒ Objetivo da Semana + Timeblocking (Cima / Baixo)')
+                item.setTitle('⬒ Estudos + Timeblocking (Cima / Baixo)')
                     .onClick(() => this.applyDockPreset('goals-tb-v'));
             });
             menu.addItem(item => {
@@ -16009,7 +16232,7 @@ kanban-plugin: basic
                     .onClick(() => this.applyDockPreset('tb-kanban-h'));
             });
             menu.addItem(item => {
-                item.setTitle('🗔 Tríplice (Timeblocking + Objetivo da Semana + Kanban)')
+                item.setTitle('🗔 Tríplice (Timeblocking + Estudos + Kanban)')
                     .onClick(() => this.applyDockPreset('triple'));
             });
             menu.addSeparator();
@@ -18634,6 +18857,7 @@ kanban-plugin: basic
             const empty = wrap.createDiv('kt-habits-empty');
             empty.setText('Nenhum hábito cadastrado.');
             empty.createEl('p', { text: 'Clique em "＋ Novo Hábito" para começar a rastrear seus hábitos diários!' });
+            this.renderWeekFocusSection(wrap);
             return;
         }
 
@@ -18858,6 +19082,8 @@ kanban-plugin: basic
                 ).open();
             };
         });
+
+        this.renderWeekFocusSection(wrap);
 
         // 4. Seção de Detalhes dos Hábitos (Cards de Métricas e Totais)
         this.renderHabitCardsSection(wrap);
@@ -29248,6 +29474,7 @@ kanban-plugin: basic
             } else {
                 // NORMAL MODE: Query is empty
                 this.renderTbGoalSection(contentContainer, isWeekView ? ws : day);
+                this.renderTbStudySection(contentContainer);
 
                 if (isWeekView) {
                     // WEEK VIEW:
@@ -30425,8 +30652,8 @@ kanban-plugin: basic
         if (card.isGoalItem) {
             el.addClass('kt-tb-goal-card');
             const gBadge = el.createDiv('kt-tb-goal-badge');
-            gBadge.setText(`🎯 +${card.goalXp || 0} XP`);
-            gBadge.title = 'Tarefa do Objetivo da Semana';
+            gBadge.setText(card.goalKind === 'focus' ? '🎯 Foco' : `📚 +${card.goalXp || 0} XP`);
+            gBadge.title = card.goalKind === 'focus' ? 'Item do Foco da Semana' : 'Tarefa de Estudos';
         }
 
         const titleEl = el.createDiv('kt-c-title');
@@ -30532,7 +30759,7 @@ kanban-plugin: basic
 
             if (card.isGoalItem) {
                 menu.addItem(item => {
-                    item.setTitle(card.isCompleted ? '○ Marcar como pendente' : '✓ Concluir (+XP)')
+                    item.setTitle(card.isCompleted ? '○ Marcar como pendente' : (card.goalKind === 'focus' ? '✓ Concluir' : '✓ Concluir (+XP)'))
                         .setIcon(card.isCompleted ? 'circle' : 'check-circle')
                         .onClick(() => this.toggleGoalItem(card.goalWeek, card.goalTaskId, card.goalSubId));
                 });
@@ -30540,7 +30767,7 @@ kanban-plugin: basic
                     item.setTitle('✏️ Editar este horário').setIcon('pencil').onClick(() => openEditModal());
                 });
                 menu.addItem(item => {
-                    item.setTitle('✏️ Editar tarefa / XP').setIcon('pencil').onClick(() => this.openGoalItemModal(card));
+                    item.setTitle('✏️ Editar ' + (card.goalKind === 'focus' ? 'item' : 'tarefa / XP')).setIcon('pencil').onClick(() => this.openGoalItemModal(card));
                 });
                 menu.addSeparator();
                 menu.addItem(item => {
@@ -30558,7 +30785,7 @@ kanban-plugin: basic
                     });
                 });
                 menu.addItem(item => {
-                    item.setTitle('🎯 Abrir Objetivo da Semana').setIcon('target').onClick(() => this.openGoalsViewForWeek(card.goalWeek));
+                    item.setTitle('🎯 ' + (card.goalKind === 'focus' ? 'Abrir Foco da Semana' : 'Abrir Estudos')).setIcon('target').onClick(() => this.openGoalOrigin(card.goalWeek));
                 });
                 menu.addSeparator();
                 menu.addItem(item => {
@@ -31079,10 +31306,6 @@ kanban-plugin: basic
         return s.weeklyGoals;
     }
 
-    getWeeklyGoal(weekKey) {
-        return this.getWeeklyGoals()[weekKey] || null;
-    }
-
     findGoalItem(card) {
         const goal = this.getWeeklyGoal(card.goalWeek);
         const task = goal && (goal.tasks || []).find(t => t.id === card.goalTaskId);
@@ -31113,18 +31336,8 @@ kanban-plugin: basic
             estimateMinutes: 60,
             projectColor: GOAL_ACCENT,
             goalXp: goalItemXp(item),
+            goalKind: isStudyKey(weekKey) ? 'study' : 'focus',
         };
-    }
-
-    getGoalTimeblockCards() {
-        const out = [];
-        Object.entries(this.getWeeklyGoals()).forEach(([weekKey, goal]) => {
-            ((goal && goal.tasks) || []).forEach(task => {
-                out.push(this.makeGoalCard(weekKey, task));
-                (task.subtasks || []).forEach(sub => out.push(this.makeGoalCard(weekKey, task, sub)));
-            });
-        });
-        return out;
     }
 
     pushGoalTimeblockItems(allDayItems, day) {
@@ -31172,35 +31385,6 @@ kanban-plugin: basic
         }
     }
 
-    async toggleGoalItem(weekKey, taskId, subId = null) {
-        const goal = this.getWeeklyGoal(weekKey);
-        const task = goal && (goal.tasks || []).find(t => t.id === taskId);
-        if (!task) return;
-        const before = goalProgress(goal);
-
-        if (subId) {
-            const sub = (task.subtasks || []).find(s => s.id === subId);
-            if (!sub) return;
-            sub.done = !sub.done;
-            if (!sub.done) task.done = false;
-            else if ((task.subtasks || []).every(s => s.done)) task.done = true;
-        } else {
-            task.done = !task.done;
-            if (task.done) (task.subtasks || []).forEach(s => { s.done = true; });
-        }
-
-        const after = goalProgress(goal);
-        await this.plugin.saveSettings();
-
-        const gained = after.earned - before.earned;
-        if (after.complete && !before.complete) {
-            new obsidian.Notice(`🏆 Objetivo da semana concluído! +${gained} XP`);
-        } else if (gained > 0) {
-            new obsidian.Notice(`✨ +${gained} XP`);
-        }
-        this.render();
-    }
-
     goToGoalWeek(weekKey) {
         const [y, m, d] = weekKey.split('-').map(Number);
         const target = new Date(y, m - 1, d);
@@ -31210,104 +31394,10 @@ kanban-plugin: basic
         this.render();
     }
 
-    async openGoalsViewForWeek(weekKey) {
-        if (!this.hasActiveDockView('goals')) {
-            const layout = this.getDockLayout();
-            const pane = this.getAllDockPanes(layout)[0];
-            if (pane) {
-                if (!pane.tabs) pane.tabs = [];
-                if (!pane.tabs.includes('goals')) pane.tabs.push('goals');
-                pane.activeTab = 'goals';
-            }
-            this.viewMode = 'goals';
-            await this.saveDockLayout(layout);
-        }
-        this.goToGoalWeek(weekKey);
-    }
-
     openGoalItemModal(card) {
         const found = this.findGoalItem(card);
         if (!found) return;
         this.editGoalItem(card.goalWeek, found.task, card.goalSubId ? found.item : null);
-    }
-
-    editWeeklyGoal(weekKey) {
-        const goals = this.getWeeklyGoals();
-        const goal = goals[weekKey];
-        new WeeklyGoalFormModal(this.app, {
-            heading: goal ? '🎯 Editar objetivo da semana' : '🎯 Novo objetivo da semana',
-            submitText: goal ? 'Salvar' : 'Criar objetivo',
-            fields: [
-                { key: 'title', label: 'Objetivo', value: goal ? goal.title : '', required: true, placeholder: 'Ex.: Fechar o MVP do AirBrawl' },
-                { key: 'description', label: 'Descrição', type: 'textarea', value: goal ? goal.description : '', placeholder: 'O que significa concluir este objetivo?' },
-            ],
-        }, async (v) => {
-            if (goal) {
-                goal.title = v.title.trim();
-                goal.description = v.description || '';
-            } else {
-                goals[weekKey] = { title: v.title.trim(), description: v.description || '', createdAt: Date.now(), tasks: [] };
-            }
-            await this.plugin.saveSettings();
-            this.render();
-        }).open();
-    }
-
-    deleteWeeklyGoal(weekKey) {
-        const goal = this.getWeeklyGoal(weekKey);
-        if (!goal) return;
-        new WeeklyGoalFormModal(this.app, {
-            heading: '🗑️ Excluir objetivo',
-            message: `Excluir o objetivo "${goal.title}" com todas as tarefas e horários dele no Timeblocking?`,
-            submitText: 'Excluir',
-            danger: true,
-        }, async () => {
-            delete this.getWeeklyGoals()[weekKey];
-            await this.plugin.saveSettings();
-            this.render();
-        }).open();
-    }
-
-    addGoalItem(weekKey, task = null) {
-        const goal = this.getWeeklyGoal(weekKey);
-        if (!goal) return;
-        new WeeklyGoalFormModal(this.app, {
-            heading: task ? `＋ Subtarefa de "${task.title}"` : '＋ Nova tarefa',
-            submitText: 'Adicionar',
-            fields: [
-                { key: 'title', label: 'Título', value: '', required: true },
-                { key: 'xp', label: 'XP (peso no progresso)', type: 'number', value: task ? 5 : 10, presets: GOAL_XP_PRESETS },
-            ],
-        }, async (v) => {
-            const entry = { id: goalNewId(task ? 'gs' : 'gt'), title: v.title.trim(), xp: Math.max(0, Math.round(Number(v.xp) || 0)), done: false, blocks: {} };
-            if (task) {
-                if (!task.subtasks) task.subtasks = [];
-                task.subtasks.push(entry);
-                task.done = false;
-            } else {
-                entry.subtasks = [];
-                if (!goal.tasks) goal.tasks = [];
-                goal.tasks.push(entry);
-            }
-            await this.plugin.saveSettings();
-            this.render();
-        }).open();
-    }
-
-    editGoalItem(weekKey, task, sub = null) {
-        const item = sub || task;
-        new WeeklyGoalFormModal(this.app, {
-            heading: sub ? '✏️ Editar subtarefa' : '✏️ Editar tarefa',
-            fields: [
-                { key: 'title', label: 'Título', value: item.title, required: true },
-                { key: 'xp', label: 'XP (peso no progresso)', type: 'number', value: goalItemXp(item), presets: GOAL_XP_PRESETS },
-            ],
-        }, async (v) => {
-            item.title = v.title.trim();
-            item.xp = Math.max(0, Math.round(Number(v.xp) || 0));
-            await this.plugin.saveSettings();
-            this.render();
-        }).open();
     }
 
     deleteGoalItem(weekKey, task, sub = null) {
@@ -31429,25 +31519,550 @@ kanban-plugin: basic
         }
     }
 
-    renderGoalsView(container) {
-        const ws = this.getWeekStart();
-        const we = new Date(ws);
-        we.setDate(we.getDate() + 6);
-        const weekKey = formatIsoDate(ws);
-        const goals = this.getWeeklyGoals();
-        const goal = goals[weekKey] || null;
-        const isCurrentWeek = weekKey === goalWeekKey(new Date());
+    // ----------------------------------------------------------
+    // FOCO DA SEMANA (aba Hábitos) + ESTUDOS (aba própria)
+    // Foco: settings.weeklyGoals[segunda-feira]. Estudos: settings.studies[].phases[].
+    // Os dois usam a mesma forma { title, description, tasks[] }, e a chave de
+    // Estudos (study:plano:fase) é aceita por getWeeklyGoal, então Timeblocking,
+    // arrastar e horários funcionam igual para os dois.
+    // ----------------------------------------------------------
 
-        const view = container.createDiv('kt-goals-view');
-        if (this.savedGoalsScrollTop) {
-            const top = this.savedGoalsScrollTop;
-            requestAnimationFrame(() => { view.scrollTop = top; });
+    getStudyPlans() {
+        const s = this.plugin.settings;
+        if (!Array.isArray(s.studies)) s.studies = [];
+        return s.studies;
+    }
+
+    getStudyPlan(id) {
+        return this.getStudyPlans().find(p => p.id === id) || null;
+    }
+
+    getSelectedStudyPlan() {
+        const plans = this.getStudyPlans();
+        return plans.find(p => p.id === this.selectedStudyId)
+            || plans.find(p => p.id === this.plugin.settings.activeStudyId)
+            || plans[0]
+            || null;
+    }
+
+    getWeeklyGoal(key) {
+        if (isStudyKey(key)) {
+            const { planId, phaseId } = parseStudyKey(key);
+            const plan = this.getStudyPlan(planId);
+            return (plan && (plan.phases || []).find(f => f.id === phaseId)) || null;
+        }
+        return this.getWeeklyGoals()[key] || null;
+    }
+
+    getGoalTimeblockCards() {
+        const out = [];
+        const collect = (key, goal) => {
+            ((goal && goal.tasks) || []).forEach(task => {
+                out.push(this.makeGoalCard(key, task));
+                (task.subtasks || []).forEach(sub => out.push(this.makeGoalCard(key, task, sub)));
+            });
+        };
+        Object.entries(this.getWeeklyGoals()).forEach(([weekKey, goal]) => collect(weekKey, goal));
+        this.getStudyPlans().forEach(plan => {
+            (plan.phases || []).forEach(phase => collect(studyKey(plan.id, phase.id), phase));
+        });
+        return out;
+    }
+
+    async toggleGoalItem(key, taskId, subId = null) {
+        const goal = this.getWeeklyGoal(key);
+        const task = goal && (goal.tasks || []).find(t => t.id === taskId);
+        if (!task) return;
+        if (!isStudyKey(key)) {
+            await this.toggleFocusItem(key, task);
+            return;
+        }
+        const before = goalProgress(goal);
+
+        if (subId) {
+            const sub = (task.subtasks || []).find(s => s.id === subId);
+            if (!sub) return;
+            sub.done = !sub.done;
+            if (!sub.done) task.done = false;
+            else if ((task.subtasks || []).every(s => s.done)) task.done = true;
+        } else {
+            task.done = !task.done;
+            if (task.done) (task.subtasks || []).forEach(s => { s.done = true; });
         }
 
-        const head = view.createDiv('kt-goals-head');
-        head.createDiv({ cls: 'kt-goals-week-label', text: `${isCurrentWeek ? 'ESTA SEMANA' : 'SEMANA'} · ${this.dayLabel(ws, false)} — ${this.dayLabel(we, false)}` });
+        const after = goalProgress(goal);
+        await this.plugin.saveSettings();
 
-        const lifetime = goalLifetimeXp(goals);
+        const gained = after.earned - before.earned;
+        if (after.complete && !before.complete) {
+            new obsidian.Notice(`🏆 Fase concluída! +${gained} XP`);
+        } else if (gained > 0) {
+            new obsidian.Notice(`✨ +${gained} XP`);
+        }
+        this.render();
+    }
+
+    // Item do Foco conta como feito quando tem ao menos um dia marcado.
+    // Sem dayKey (clique vindo do Timeblocking), alterna o item inteiro.
+    async toggleFocusItem(weekKey, item, dayKey = null) {
+        if (!item.days || typeof item.days !== 'object') item.days = {};
+        if (dayKey) {
+            if (item.days[dayKey]) delete item.days[dayKey];
+            else item.days[dayKey] = true;
+        } else if (focusDayCount(item) > 0) {
+            item.days = {};
+        } else {
+            const [y, m, d] = weekKey.split('-').map(Number);
+            const monday = new Date(y, m - 1, d);
+            const today = startOfDay(new Date());
+            const inWeek = today >= monday && today < new Date(y, m - 1, d + 7);
+            item.days[getHabitDateKey(inWeek ? today : monday)] = true;
+        }
+        item.done = focusDayCount(item) > 0;
+        await this.plugin.saveSettings();
+        this.render();
+    }
+
+    async openGoalOrigin(key) {
+        const viewId = isStudyKey(key) ? 'goals' : 'habits';
+        if (!this.hasActiveDockView(viewId)) {
+            const layout = this.getDockLayout();
+            const pane = this.getAllDockPanes(layout)[0];
+            if (pane) {
+                if (!pane.tabs) pane.tabs = [];
+                if (!pane.tabs.includes(viewId)) pane.tabs.push(viewId);
+                pane.activeTab = viewId;
+            }
+            this.viewMode = viewId;
+            await this.saveDockLayout(layout);
+        }
+        if (isStudyKey(key)) {
+            this.selectedStudyId = parseStudyKey(key).planId;
+            this.render();
+        } else {
+            this.goToGoalWeek(key);
+        }
+    }
+
+    editWeeklyGoal(weekKey) {
+        const goals = this.getWeeklyGoals();
+        const goal = goals[weekKey];
+        new WeeklyGoalFormModal(this.app, {
+            heading: goal ? '🎯 Editar foco da semana' : '🎯 Novo foco da semana',
+            submitText: goal ? 'Salvar' : 'Criar foco',
+            fields: [
+                { key: 'title', label: 'Foco', value: goal ? goal.title : '', required: true, placeholder: 'Ex.: Terminar o rig do personagem' },
+                { key: 'description', label: 'Descrição', type: 'textarea', value: goal ? goal.description : '', placeholder: 'O que quero ter em mente nesta semana?' },
+            ],
+        }, async (v) => {
+            if (goal) {
+                goal.title = v.title.trim();
+                goal.description = v.description || '';
+            } else {
+                goals[weekKey] = { title: v.title.trim(), description: v.description || '', createdAt: Date.now(), tasks: [] };
+            }
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    deleteWeeklyGoal(weekKey) {
+        const goal = this.getWeeklyGoal(weekKey);
+        if (!goal) return;
+        new WeeklyGoalFormModal(this.app, {
+            heading: '🗑️ Excluir foco',
+            message: `Excluir o foco "${goal.title}" com todos os itens e horários dele no Timeblocking?`,
+            submitText: 'Excluir',
+            danger: true,
+        }, async () => {
+            delete this.getWeeklyGoals()[weekKey];
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    addGoalItem(key, task = null) {
+        const goal = this.getWeeklyGoal(key);
+        if (!goal) return;
+        const study = isStudyKey(key);
+        const fields = [{ key: 'title', label: 'Título', value: '', required: true }];
+        if (study) fields.push({ key: 'xp', label: 'XP (peso no progresso)', type: 'number', value: task ? 5 : 10, presets: GOAL_XP_PRESETS });
+        else fields.push({ key: 'notes', label: 'Descrição (opcional)', type: 'textarea', value: '' });
+
+        new WeeklyGoalFormModal(this.app, {
+            heading: task ? `＋ Subtarefa de "${task.title}"` : (study ? '＋ Nova tarefa' : '＋ Novo item do foco'),
+            submitText: 'Adicionar',
+            fields,
+        }, async (v) => {
+            const entry = {
+                id: goalNewId(task ? 'gs' : 'gt'),
+                title: v.title.trim(),
+                xp: study ? Math.max(0, Math.round(Number(v.xp) || 0)) : 0,
+                done: false,
+                blocks: {},
+            };
+            if (!study) {
+                entry.notes = (v.notes || '').trim();
+                entry.days = {};
+            }
+            if (task) {
+                if (!task.subtasks) task.subtasks = [];
+                task.subtasks.push(entry);
+                task.done = false;
+            } else {
+                entry.subtasks = [];
+                if (!goal.tasks) goal.tasks = [];
+                goal.tasks.push(entry);
+            }
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    editGoalItem(key, task, sub = null) {
+        const item = sub || task;
+        const study = isStudyKey(key);
+        const fields = [{ key: 'title', label: 'Título', value: item.title, required: true }];
+        if (study) fields.push({ key: 'xp', label: 'XP (peso no progresso)', type: 'number', value: goalItemXp(item), presets: GOAL_XP_PRESETS });
+        else fields.push({ key: 'notes', label: 'Descrição (opcional)', type: 'textarea', value: item.notes || '' });
+
+        new WeeklyGoalFormModal(this.app, {
+            heading: sub ? '✏️ Editar subtarefa' : (study ? '✏️ Editar tarefa' : '✏️ Editar item do foco'),
+            fields,
+        }, async (v) => {
+            item.title = v.title.trim();
+            if (study) item.xp = Math.max(0, Math.round(Number(v.xp) || 0));
+            else item.notes = (v.notes || '').trim();
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    async carryOverFocusItems(fromKey, toKey) {
+        const goals = this.getWeeklyGoals();
+        const from = goals[fromKey];
+        if (!from) return;
+        const pending = (from.tasks || []).filter(t => !t.done);
+        if (pending.length === 0) return;
+
+        from.tasks = (from.tasks || []).filter(t => t.done);
+        if (!goals[toKey]) {
+            goals[toKey] = { title: from.title, description: from.description || '', createdAt: Date.now(), tasks: [] };
+        }
+        if (!goals[toKey].tasks) goals[toKey].tasks = [];
+        pending.forEach(t => { t.days = {}; });
+        goals[toKey].tasks.push(...pending);
+        if (from.tasks.length === 0) delete goals[fromKey];
+
+        await this.plugin.saveSettings();
+        new obsidian.Notice(`↪ ${pending.length} ${pending.length === 1 ? 'item trazido' : 'itens trazidos'} para esta semana`);
+        this.render();
+    }
+
+    editStudyPlan(plan = null) {
+        new WeeklyGoalFormModal(this.app, {
+            heading: plan ? '📚 Editar estudo' : '📚 Novo estudo',
+            submitText: plan ? 'Salvar' : 'Criar estudo',
+            fields: [
+                { key: 'name', label: 'Nome', value: plan ? plan.name : '', required: true, placeholder: 'Ex.: APEX, Inglês, Houdini' },
+                { key: 'description', label: 'Descrição', type: 'textarea', value: plan ? plan.description : '', placeholder: 'Objetivo e contexto deste estudo' },
+            ],
+        }, async (v) => {
+            if (plan) {
+                plan.name = v.name.trim();
+                plan.description = v.description || '';
+            } else {
+                const plans = this.getStudyPlans();
+                const created = {
+                    id: goalNewId('sp'),
+                    name: v.name.trim(),
+                    description: v.description || '',
+                    color: STUDY_COLORS[plans.length % STUDY_COLORS.length],
+                    createdAt: Date.now(),
+                    activePhaseId: null,
+                    phases: [],
+                };
+                plans.push(created);
+                this.selectedStudyId = created.id;
+                if (!this.plugin.settings.activeStudyId) this.plugin.settings.activeStudyId = created.id;
+            }
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    deleteStudyPlan(plan) {
+        new WeeklyGoalFormModal(this.app, {
+            heading: '🗑️ Excluir estudo',
+            message: `Excluir o estudo "${plan.name}" com todas as fases, tarefas e horários no Timeblocking?`,
+            submitText: 'Excluir',
+            danger: true,
+        }, async () => {
+            const s = this.plugin.settings;
+            s.studies = this.getStudyPlans().filter(p => p.id !== plan.id);
+            if (s.activeStudyId === plan.id) s.activeStudyId = null;
+            if (this.selectedStudyId === plan.id) this.selectedStudyId = null;
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    editStudyPhase(plan, phase = null) {
+        new WeeklyGoalFormModal(this.app, {
+            heading: phase ? '✏️ Editar fase' : '＋ Nova fase',
+            submitText: phase ? 'Salvar' : 'Criar fase',
+            fields: [
+                { key: 'title', label: 'Título', value: phase ? phase.title : '', required: true, placeholder: 'Ex.: Fundamentos' },
+                { key: 'description', label: 'Descrição', type: 'textarea', value: phase ? phase.description : '', placeholder: 'O que esta fase entrega?' },
+            ],
+        }, async (v) => {
+            if (phase) {
+                phase.title = v.title.trim();
+                phase.description = v.description || '';
+            } else {
+                if (!plan.phases) plan.phases = [];
+                const created = { id: goalNewId('sf'), title: v.title.trim(), description: v.description || '', tasks: [] };
+                plan.phases.push(created);
+                if (!plan.activePhaseId) plan.activePhaseId = created.id;
+                this.studyPhaseOpen = Object.assign(this.studyPhaseOpen || {}, { [created.id]: true });
+            }
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    deleteStudyPhase(plan, phase) {
+        new WeeklyGoalFormModal(this.app, {
+            heading: '🗑️ Excluir fase',
+            message: `Excluir a fase "${phase.title}" com todas as tarefas e horários dela no Timeblocking?`,
+            submitText: 'Excluir',
+            danger: true,
+        }, async () => {
+            plan.phases = (plan.phases || []).filter(f => f.id !== phase.id);
+            if (plan.activePhaseId === phase.id) plan.activePhaseId = null;
+            await this.plugin.saveSettings();
+            this.render();
+        }).open();
+    }
+
+    async toggleStudyActive(plan) {
+        const s = this.plugin.settings;
+        s.activeStudyId = s.activeStudyId === plan.id ? null : plan.id;
+        await this.plugin.saveSettings();
+        this.render();
+    }
+
+    async setStudyCurrentPhase(plan, phase) {
+        plan.activePhaseId = phase.id;
+        await this.plugin.saveSettings();
+        this.render();
+    }
+
+    renderWeekFocusSection(wrap) {
+        const ws = this.getWeekStart();
+        const weekKey = goalWeekKey(ws);
+        const goal = this.getWeeklyGoals()[weekKey] || null;
+        const now = new Date();
+
+        const section = wrap.createDiv('kt-focus-section');
+        const hdr = section.createDiv('kt-focus-header');
+        const info = hdr.createDiv('kt-focus-header-info');
+        info.createEl('h3', { cls: 'kt-focus-heading', text: '🎯 Foco da Semana' });
+        if (goal) {
+            const titleEl = info.createDiv({ cls: 'kt-focus-title', text: goal.title || '(sem título)' });
+            titleEl.title = 'Clique para editar';
+            titleEl.onclick = () => this.editWeeklyGoal(weekKey);
+            if (goal.description) {
+                const desc = info.createDiv({ cls: 'kt-focus-desc', text: goal.description });
+                desc.title = 'Clique para editar';
+                desc.onclick = () => this.editWeeklyGoal(weekKey);
+            }
+        } else {
+            info.createEl('p', { cls: 'kt-focus-sub', text: 'Um foco leve para a semana, marcado como um hábito único. O que ficar pendente pode ser trazido para a próxima.' });
+        }
+
+        const actions = hdr.createDiv('kt-focus-actions');
+        if (goal) {
+            const editBtn = actions.createEl('button', { cls: 'kt-goals-icon-btn', text: '✏️' });
+            editBtn.title = 'Editar foco';
+            editBtn.onclick = () => this.editWeeklyGoal(weekKey);
+            const delBtn = actions.createEl('button', { cls: 'kt-goals-icon-btn', text: '🗑️' });
+            delBtn.title = 'Excluir foco';
+            delBtn.onclick = () => this.deleteWeeklyGoal(weekKey);
+        } else {
+            const defBtn = actions.createEl('button', { cls: 'mod-cta', text: '＋ Definir foco' });
+            defBtn.onclick = () => this.editWeeklyGoal(weekKey);
+        }
+
+        this.renderFocusCarryOver(section, weekKey);
+        if (!goal) return;
+
+        const items = goal.tasks || [];
+        const doneCount = items.filter(t => t.done).length;
+        section.createDiv({ cls: 'kt-focus-stats', text: `${doneCount}/${items.length} itens com algum dia marcado` });
+
+        const tableWrap = section.createDiv('kt-habits-table-wrap');
+        const table = tableWrap.createEl('table', { cls: 'kt-habits-table kt-focus-table' });
+        const trHead = table.createEl('thead').createEl('tr');
+        trHead.createEl('th', { cls: 'kt-th-habit', text: 'ITEM' });
+        const weekDays = [];
+        const daysShort = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(ws);
+            d.setDate(d.getDate() + i);
+            weekDays.push(d);
+            const th = trHead.createEl('th', { cls: `kt-th-day ${sameDay(d, now) ? 'is-today' : ''}` });
+            th.createDiv('kt-th-dayname').setText(daysShort[d.getDay()]);
+            th.createDiv('kt-th-daynum').setText(`${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`);
+        }
+        trHead.createEl('th', { cls: 'kt-th-act', text: '' });
+
+        const tbody = table.createEl('tbody');
+        items.forEach(item => {
+            const tr = tbody.createEl('tr', { cls: 'kt-habit-row' });
+            tr.style.setProperty('--habit-color', GOAL_ACCENT);
+
+            const tdInfo = tr.createEl('td', { cls: 'kt-td-focus-info' });
+            const infoBox = tdInfo.createDiv('kt-focus-item-info');
+            infoBox.title = 'Clique para editar • Arraste para o Timeblocking';
+            infoBox.onclick = () => this.editGoalItem(weekKey, item, null);
+            infoBox.createSpan({ cls: 'kt-habit-name', text: item.title || '(sem título)' });
+            const mins = goalItemMinutes(item);
+            if (item.notes || mins > 0) {
+                const sub = [item.notes || '', mins > 0 ? `⏰ ${formatMinutesToHours(mins)}` : ''].filter(Boolean).join(' • ');
+                infoBox.createSpan({ cls: 'kt-habit-meta-sub', text: sub });
+            }
+            this.makeGoalItemDraggable(infoBox, weekKey, item, null);
+
+            weekDays.forEach(d => {
+                const dKey = getHabitDateKey(d);
+                const isDone = !!(item.days && item.days[dKey]);
+                const td = tr.createEl('td', { cls: `kt-td-day ${sameDay(d, now) ? 'is-today' : ''}` });
+                const btn = td.createEl('button', {
+                    cls: `kt-habit-check-btn ${isDone ? 'is-done' : ''}`,
+                    text: isDone ? '✓' : '○',
+                });
+                if (isDone) btn.style.backgroundColor = GOAL_ACCENT;
+                btn.title = isDone ? 'Desmarcar' : 'Marcar como feito';
+                btn.onclick = () => this.toggleFocusItem(weekKey, item, dKey);
+            });
+
+            const tdAct = tr.createEl('td', { cls: 'kt-td-act' });
+            const delBtn = tdAct.createEl('button', { cls: 'kt-habit-edit-btn', text: '🗑️' });
+            delBtn.title = 'Excluir item';
+            delBtn.onclick = () => this.deleteGoalItem(weekKey, item, null);
+        });
+        if (items.length === 0) {
+            const tr = tbody.createEl('tr');
+            tr.createEl('td', { cls: 'kt-focus-empty', text: 'Nenhum item ainda. Adicione abaixo.', attr: { colspan: '9' } });
+        }
+
+        const add = section.createDiv('kt-goals-add kt-focus-add');
+        const input = add.createEl('input', { type: 'text', cls: 'kt-goals-add-input', placeholder: '＋ Novo item do foco (Enter adiciona)' });
+        input.addEventListener('keydown', async (e) => {
+            if (e.key !== 'Enter') return;
+            const title = input.value.trim();
+            if (!title) return;
+            e.preventDefault();
+            if (!goal.tasks) goal.tasks = [];
+            goal.tasks.push({ id: goalNewId('gt'), title, notes: '', xp: 0, done: false, days: {}, blocks: {}, subtasks: [] });
+            this.focusWeekFocusInput = true;
+            await this.plugin.saveSettings();
+            this.render();
+        });
+        const addBtn = add.createEl('button', { text: 'Com descrição…' });
+        addBtn.onclick = () => this.addGoalItem(weekKey);
+        if (this.focusWeekFocusInput) {
+            this.focusWeekFocusInput = false;
+            setTimeout(() => input.focus(), 0);
+        }
+    }
+
+    renderFocusCarryOver(section, weekKey) {
+        if (weekKey < goalWeekKey(new Date())) return;
+        const goals = this.getWeeklyGoals();
+        const fromKey = Object.keys(goals).filter(k => k < weekKey && goals[k]).sort().pop();
+        if (!fromKey) return;
+        const pending = (goals[fromKey].tasks || []).filter(t => !t.done);
+        if (pending.length === 0) return;
+
+        const [, m, d] = fromKey.split('-');
+        const bar = section.createDiv('kt-focus-carry');
+        bar.createSpan({ text: `↪ ${pending.length} ${pending.length === 1 ? 'item pendente' : 'itens pendentes'} do foco da semana de ${d}/${m}` });
+        const btn = bar.createEl('button', { text: 'Trazer para esta semana' });
+        btn.onclick = () => this.carryOverFocusItems(fromKey, weekKey);
+    }
+
+    renderGoalsView(container) {
+        const plans = this.getStudyPlans();
+        const plan = this.getSelectedStudyPlan();
+
+        const root = container.createDiv('kt-studies-view');
+        this.renderStudiesHub(root, plans, plan);
+
+        const main = root.createDiv('kt-goals-view kt-studies-main');
+        if (this.savedGoalsScrollTop) {
+            const top = this.savedGoalsScrollTop;
+            requestAnimationFrame(() => { main.scrollTop = top; });
+        }
+
+        if (!plan) {
+            const empty = main.createDiv('kt-goals-empty');
+            empty.createDiv({ cls: 'kt-goals-empty-icon', text: '📚' });
+            empty.createDiv({ cls: 'kt-goals-empty-title', text: 'Nenhum estudo ainda' });
+            empty.createDiv({ cls: 'kt-goals-empty-desc', text: 'Crie um estudo ou projeto longo, divida em fases com tarefas e arraste as tarefas para o Timeblocking.' });
+            const btn = empty.createEl('button', { cls: 'mod-cta kt-goals-create-btn', text: '📚 Criar estudo' });
+            btn.onclick = () => this.editStudyPlan(null);
+            return;
+        }
+        this.renderStudyPlan(main, plan);
+    }
+
+    renderStudiesHub(root, plans, selected) {
+        const activeId = this.plugin.settings.activeStudyId;
+        const hub = root.createDiv('kt-studies-hub');
+        const head = hub.createDiv('kt-studies-hub-head');
+        head.createDiv({ cls: 'kt-section-label', text: '📚 ESTUDOS' });
+        const addBtn = head.createEl('button', { cls: 'kt-goals-icon-btn', text: '＋' });
+        addBtn.title = 'Novo estudo';
+        addBtn.onclick = () => this.editStudyPlan(null);
+
+        plans.forEach(plan => {
+            const p = studyPlanProgress(plan);
+            const phase = studyCurrentPhase(plan);
+            const isActive = plan.id === activeId;
+            const card = hub.createDiv(`kt-study-card${selected && plan.id === selected.id ? ' is-selected' : ''}${p.complete ? ' is-complete' : ''}`);
+            card.style.setProperty('--study-color', plan.color || GOAL_ACCENT);
+
+            const top = card.createDiv('kt-study-card-top');
+            top.createSpan({ cls: 'kt-study-card-name', text: plan.name || '(sem nome)' });
+            const star = top.createSpan({ cls: `kt-study-star${isActive ? ' is-active' : ''}`, text: isActive ? '★' : '☆' });
+            star.title = isActive ? 'Estudo ativo: aparece no Timeblocking (clique para desativar)' : 'Tornar ativo para aparecer no Timeblocking';
+            star.onclick = (e) => {
+                e.stopPropagation();
+                this.toggleStudyActive(plan);
+            };
+
+            card.createDiv('kt-study-card-bar').createDiv('kt-study-card-fill').style.width = `${Math.round(p.pct * 100)}%`;
+            const meta = card.createDiv('kt-study-card-meta');
+            meta.createSpan({ text: `${p.doneItems}/${p.items} itens · ${Math.round(p.pct * 100)}%` });
+            if (p.minutes > 0) meta.createSpan({ text: `⏰ ${formatMinutesToHours(p.minutes)}` });
+            if (phase) card.createDiv({ cls: 'kt-study-card-phase', text: phase.title || '' });
+
+            card.onclick = () => {
+                this.selectedStudyId = plan.id;
+                this.render();
+            };
+        });
+        if (plans.length === 0) hub.createDiv({ cls: 'kt-empty', text: 'Nenhum estudo ainda.' });
+    }
+
+    renderStudyPlan(main, plan) {
+        const settings = this.plugin.settings;
+        const head = main.createDiv('kt-goals-head');
+        head.createDiv({ cls: 'kt-goals-week-label', text: plan.id === settings.activeStudyId ? 'ESTUDO ATIVO' : 'ESTUDO' });
+
+        const lifetime = studyLifetimeXp(this.getStudyPlans());
         const level = Math.floor(lifetime / GOAL_XP_PER_LEVEL) + 1;
         const intoLevel = lifetime % GOAL_XP_PER_LEVEL;
         const lvl = head.createDiv('kt-goals-level');
@@ -31455,91 +32070,103 @@ kanban-plugin: basic
         lvl.createDiv({ cls: 'kt-goals-level-badge', text: `LV ${level}` });
         const lvlInfo = lvl.createDiv('kt-goals-level-info');
         lvlInfo.createDiv({ cls: 'kt-goals-level-xp', text: `${lifetime} XP no total` });
-        const lvlTrack = lvlInfo.createDiv('kt-goals-level-track');
-        lvlTrack.createDiv('kt-goals-level-fill').style.width = `${(intoLevel / GOAL_XP_PER_LEVEL) * 100}%`;
+        lvlInfo.createDiv('kt-goals-level-track').createDiv('kt-goals-level-fill').style.width = `${(intoLevel / GOAL_XP_PER_LEVEL) * 100}%`;
 
-        if (!goal) {
-            const empty = view.createDiv('kt-goals-empty');
-            empty.createDiv({ cls: 'kt-goals-empty-icon', text: '🎯' });
-            empty.createDiv({ cls: 'kt-goals-empty-title', text: 'Nenhum objetivo definido para esta semana' });
-            empty.createDiv({ cls: 'kt-goals-empty-desc', text: 'Defina um objetivo, quebre em tarefas com XP e arraste-as para o Timeblocking.' });
-            const btn = empty.createEl('button', { cls: 'mod-cta kt-goals-create-btn', text: '🎯 Definir objetivo da semana' });
-            btn.onclick = () => this.editWeeklyGoal(weekKey);
-        } else {
-            const progress = goalProgress(goal);
-            const hero = view.createDiv(`kt-goals-hero${progress.complete ? ' is-complete' : ''}`);
-            const heroTop = hero.createDiv('kt-goals-hero-top');
-            const titleEl = heroTop.createDiv({ cls: 'kt-goals-title', text: goal.title || '(sem título)' });
-            titleEl.title = 'Clique para editar o objetivo';
-            titleEl.onclick = () => this.editWeeklyGoal(weekKey);
+        const progress = studyPlanProgress(plan);
+        const hero = main.createDiv(`kt-goals-hero${progress.complete ? ' is-complete' : ''}`);
+        hero.style.borderLeftColor = plan.color || GOAL_ACCENT;
+        const heroTop = hero.createDiv('kt-goals-hero-top');
+        const titleEl = heroTop.createDiv({ cls: 'kt-goals-title', text: plan.name || '(sem nome)' });
+        titleEl.title = 'Clique para editar';
+        titleEl.onclick = () => this.editStudyPlan(plan);
+        const actions = heroTop.createDiv('kt-goals-hero-actions');
+        const editBtn = actions.createEl('button', { cls: 'kt-goals-icon-btn', text: '✏️' });
+        editBtn.title = 'Editar estudo';
+        editBtn.onclick = () => this.editStudyPlan(plan);
+        const delBtn = actions.createEl('button', { cls: 'kt-goals-icon-btn', text: '🗑️' });
+        delBtn.title = 'Excluir estudo';
+        delBtn.onclick = () => this.deleteStudyPlan(plan);
 
-            const actions = heroTop.createDiv('kt-goals-hero-actions');
-            const editBtn = actions.createEl('button', { cls: 'kt-goals-icon-btn', text: '✏️' });
-            editBtn.title = 'Editar objetivo';
-            editBtn.onclick = () => this.editWeeklyGoal(weekKey);
-            const delBtn = actions.createEl('button', { cls: 'kt-goals-icon-btn', text: '🗑️' });
-            delBtn.title = 'Excluir objetivo';
-            delBtn.onclick = () => this.deleteWeeklyGoal(weekKey);
-
-            if (goal.description) {
-                const desc = hero.createDiv({ cls: 'kt-goals-desc', text: goal.description });
-                desc.title = 'Clique para editar';
-                desc.onclick = () => this.editWeeklyGoal(weekKey);
-            }
-
-            this.renderGoalXpBar(hero, progress);
-
-            const stats = hero.createDiv('kt-goals-stats');
-            stats.createSpan({ text: `✅ ${progress.doneItems}/${progress.items} itens` });
-            stats.createSpan({ text: `⏰ ${formatMinutesToHours(progress.minutes) || '0m'} no Timeblocking` });
-            if (progress.complete) stats.createSpan({ cls: 'kt-goals-complete-tag', text: '🏆 OBJETIVO CONCLUÍDO' });
-
-            const list = view.createDiv('kt-goals-tasks');
-            (goal.tasks || []).forEach(task => this.renderGoalTaskRow(list, weekKey, task));
-            if ((goal.tasks || []).length === 0) {
-                list.createDiv({ cls: 'kt-empty', text: 'Nenhuma tarefa ainda. Adicione abaixo.' });
-            }
-
-            const add = view.createDiv('kt-goals-add');
-            const input = add.createEl('input', { type: 'text', cls: 'kt-goals-add-input', placeholder: '＋ Nova tarefa (Enter adiciona com 10 XP)' });
-            input.addEventListener('keydown', async (e) => {
-                if (e.key !== 'Enter') return;
-                const title = input.value.trim();
-                if (!title) return;
-                e.preventDefault();
-                if (!goal.tasks) goal.tasks = [];
-                goal.tasks.push({ id: goalNewId('gt'), title, xp: 10, done: false, blocks: {}, subtasks: [] });
-                this.focusGoalAddInput = true;
-                await this.plugin.saveSettings();
-                this.render();
-            });
-            const addBtn = add.createEl('button', { text: 'Com XP…' });
-            addBtn.title = 'Adicionar tarefa escolhendo o XP';
-            addBtn.onclick = () => this.addGoalItem(weekKey);
-            if (this.focusGoalAddInput) {
-                this.focusGoalAddInput = false;
-                setTimeout(() => input.focus(), 0);
-            }
+        if (plan.description) {
+            const desc = hero.createDiv({ cls: 'kt-goals-desc', text: plan.description });
+            desc.title = 'Clique para editar';
+            desc.onclick = () => this.editStudyPlan(plan);
         }
+        this.renderGoalXpBar(hero, progress);
+        const stats = hero.createDiv('kt-goals-stats');
+        stats.createSpan({ text: `✅ ${progress.doneItems}/${progress.items} itens` });
+        stats.createSpan({ text: `⏰ ${formatMinutesToHours(progress.minutes) || '0m'} no Timeblocking` });
+        if (progress.complete) stats.createSpan({ cls: 'kt-goals-complete-tag', text: '🏆 ESTUDO CONCLUÍDO' });
 
-        const history = Object.keys(goals).filter(k => k !== weekKey && goals[k]).sort().reverse();
-        if (history.length > 0) {
-            const hist = view.createDiv('kt-goals-history');
-            hist.createDiv({ cls: 'kt-section-label', text: '📜 HISTÓRICO DE OBJETIVOS' });
-            const histList = hist.createDiv('kt-goals-history-list');
-            history.forEach(k => {
-                const g = goals[k];
-                const p = goalProgress(g);
-                const [y, m, d] = k.split('-');
-                const row = histList.createDiv(`kt-goals-history-item${p.complete ? ' is-complete' : ''}`);
-                row.createSpan({ cls: 'kt-goals-history-week', text: `${d}/${m}/${y}` });
-                row.createSpan({ cls: 'kt-goals-history-title', text: g.title || '(sem título)' });
-                const mini = row.createDiv('kt-goals-history-bar');
-                mini.createDiv('kt-goals-history-fill').style.width = `${Math.round(p.pct * 100)}%`;
-                row.createSpan({ cls: 'kt-goals-history-pct', text: `${Math.round(p.pct * 100)}%` });
-                row.title = 'Abrir esta semana';
-                row.onclick = () => this.goToGoalWeek(k);
-            });
+        const phasesWrap = main.createDiv('kt-study-phases');
+        const current = studyCurrentPhase(plan);
+        (plan.phases || []).forEach(phase => this.renderStudyPhase(phasesWrap, plan, phase, current));
+        if ((plan.phases || []).length === 0) {
+            phasesWrap.createDiv({ cls: 'kt-empty', text: 'Nenhuma fase ainda. Crie a primeira abaixo.' });
+        }
+        const addPhase = main.createEl('button', { cls: 'kt-study-add-phase', text: '＋ Nova fase' });
+        addPhase.onclick = () => this.editStudyPhase(plan, null);
+    }
+
+    renderStudyPhase(parent, plan, phase, current) {
+        const key = studyKey(plan.id, phase.id);
+        const isCurrent = !!current && current.id === phase.id;
+        const p = goalProgress(phase);
+        if (!this.studyPhaseOpen) this.studyPhaseOpen = {};
+        const open = this.studyPhaseOpen[phase.id] !== undefined ? this.studyPhaseOpen[phase.id] : isCurrent;
+
+        const box = parent.createDiv(`kt-study-phase${isCurrent ? ' is-current' : ''}${p.complete ? ' is-complete' : ''}`);
+        const hdr = box.createDiv('kt-study-phase-head');
+        hdr.createSpan({ cls: 'kt-collapse-arrow', text: open ? '▼' : '▶' });
+        hdr.createSpan({ cls: 'kt-study-phase-title', text: phase.title || '(sem título)' });
+        if (isCurrent) hdr.createSpan({ cls: 'kt-goal-badge kt-study-current-tag', text: 'FASE ATUAL' });
+        hdr.createSpan({ cls: 'kt-goal-badge', text: `${p.doneItems}/${p.items} · ${Math.round(p.pct * 100)}%` });
+
+        const acts = hdr.createDiv('kt-goal-actions');
+        const mkBtn = (text, title, fn) => {
+            const b = acts.createEl('button', { cls: 'kt-goals-icon-btn', text });
+            b.title = title;
+            b.onclick = (e) => {
+                e.stopPropagation();
+                fn();
+            };
+        };
+        if (!isCurrent) mkBtn('●', 'Definir como fase atual (aparece no Timeblocking)', () => this.setStudyCurrentPhase(plan, phase));
+        mkBtn('＋', 'Adicionar tarefa', () => this.addGoalItem(key));
+        mkBtn('✏️', 'Editar fase', () => this.editStudyPhase(plan, phase));
+        mkBtn('🗑️', 'Excluir fase', () => this.deleteStudyPhase(plan, phase));
+
+        hdr.onclick = () => {
+            this.studyPhaseOpen[phase.id] = !open;
+            this.render();
+        };
+        if (!open) return;
+
+        const body = box.createDiv('kt-study-phase-body');
+        if (phase.description) body.createDiv({ cls: 'kt-goals-desc', text: phase.description });
+        const list = body.createDiv('kt-goals-tasks');
+        (phase.tasks || []).forEach(task => this.renderGoalTaskRow(list, key, task));
+        if ((phase.tasks || []).length === 0) list.createDiv({ cls: 'kt-empty', text: 'Nenhuma tarefa nesta fase.' });
+
+        const add = body.createDiv('kt-goals-add');
+        const input = add.createEl('input', { type: 'text', cls: 'kt-goals-add-input', placeholder: '＋ Nova tarefa (Enter adiciona com 10 XP)' });
+        input.addEventListener('keydown', async (e) => {
+            if (e.key !== 'Enter') return;
+            const title = input.value.trim();
+            if (!title) return;
+            e.preventDefault();
+            if (!phase.tasks) phase.tasks = [];
+            phase.tasks.push({ id: goalNewId('gt'), title, xp: 10, done: false, blocks: {}, subtasks: [] });
+            this.focusStudyAddFor = phase.id;
+            await this.plugin.saveSettings();
+            this.render();
+        });
+        const addBtn = add.createEl('button', { text: 'Com XP…' });
+        addBtn.title = 'Adicionar tarefa escolhendo o XP';
+        addBtn.onclick = () => this.addGoalItem(key);
+        if (this.focusStudyAddFor === phase.id) {
+            this.focusStudyAddFor = null;
+            setTimeout(() => input.focus(), 0);
         }
     }
 
@@ -31549,7 +32176,7 @@ kanban-plugin: basic
 
         const header = container.createDiv('kt-section-label kt-section-collapsible kt-section-goal-label');
         const arrow = header.createSpan({ cls: 'kt-collapse-arrow', text: this.goalSectionCollapsed ? '▶' : '▼' });
-        header.createSpan({ text: ' 🎯 OBJETIVO DA SEMANA' });
+        header.createSpan({ text: ' 🎯 FOCO DA SEMANA' });
 
         const body = container.createDiv('kt-tb-goal-section');
         if (this.goalSectionCollapsed) body.style.display = 'none';
@@ -31560,42 +32187,71 @@ kanban-plugin: basic
         };
 
         if (!goal) {
-            const empty = body.createDiv({ cls: 'kt-empty kt-tb-goal-empty', text: 'Nenhum objetivo nesta semana. Clique para definir.' });
-            empty.onclick = () => this.openGoalsViewForWeek(weekKey);
+            const empty = body.createDiv({ cls: 'kt-empty kt-tb-goal-empty', text: 'Sem foco nesta semana. Clique para definir em Hábitos.' });
+            empty.onclick = () => this.openGoalOrigin(weekKey);
             return;
         }
 
         const titleEl = body.createDiv({ cls: 'kt-tb-goal-title', text: goal.title || '(sem título)' });
-        titleEl.title = 'Abrir Objetivo da Semana';
-        titleEl.onclick = () => this.openGoalsViewForWeek(weekKey);
-        this.renderGoalXpBar(body, goalProgress(goal), { compact: true });
+        titleEl.title = 'Abrir Foco da Semana (Hábitos)';
+        titleEl.onclick = () => this.openGoalOrigin(weekKey);
 
         const items = body.createDiv('kt-tb-goal-items');
-        (goal.tasks || []).forEach(task => {
-            this.renderTbGoalItem(items, weekKey, task, null);
-            (task.subtasks || []).forEach(sub => this.renderTbGoalItem(items, weekKey, task, sub));
-        });
+        (goal.tasks || []).forEach(task => this.renderTbGoalItem(items, weekKey, task, null));
         if ((goal.tasks || []).length === 0) {
-            items.createDiv({ cls: 'kt-empty', text: 'Sem tarefas no objetivo.' });
+            items.createDiv({ cls: 'kt-empty', text: 'Sem itens no foco.' });
         }
     }
 
-    renderTbGoalItem(parent, weekKey, task, sub = null) {
+    renderTbStudySection(container) {
+        const plan = this.getStudyPlan(this.plugin.settings.activeStudyId);
+        const phase = plan && studyCurrentPhase(plan);
+        if (!plan || !phase) return;
+        const key = studyKey(plan.id, phase.id);
+
+        const header = container.createDiv('kt-section-label kt-section-collapsible kt-section-goal-label');
+        const arrow = header.createSpan({ cls: 'kt-collapse-arrow', text: this.studySectionCollapsed ? '▶' : '▼' });
+        header.createSpan({ text: ` 📚 ${(plan.name || 'ESTUDO').toUpperCase()}` });
+
+        const body = container.createDiv('kt-tb-goal-section');
+        if (this.studySectionCollapsed) body.style.display = 'none';
+        header.onclick = () => {
+            this.studySectionCollapsed = !this.studySectionCollapsed;
+            arrow.setText(this.studySectionCollapsed ? '▶' : '▼');
+            body.style.display = this.studySectionCollapsed ? 'none' : 'flex';
+        };
+
+        const titleEl = body.createDiv({ cls: 'kt-tb-goal-title', text: phase.title || '(sem título)' });
+        titleEl.title = 'Abrir Estudos';
+        titleEl.onclick = () => this.openGoalOrigin(key);
+        this.renderGoalXpBar(body, goalProgress(phase), { compact: true });
+
+        const items = body.createDiv('kt-tb-goal-items');
+        (phase.tasks || []).forEach(task => {
+            this.renderTbGoalItem(items, key, task, null);
+            (task.subtasks || []).forEach(sub => this.renderTbGoalItem(items, key, task, sub));
+        });
+        if ((phase.tasks || []).length === 0) {
+            items.createDiv({ cls: 'kt-empty', text: 'Sem tarefas nesta fase.' });
+        }
+    }
+
+    renderTbGoalItem(parent, key, task, sub = null) {
         const item = sub || task;
         const el = parent.createDiv(`kt-tb-goal-item${sub ? ' is-sub' : ''}${item.done ? ' is-done' : ''}`);
         const chk = el.createSpan({ cls: `kt-goal-chk is-small${item.done ? ' is-checked' : ''}`, text: item.done ? '✓' : '' });
         chk.title = item.done ? 'Marcar como pendente' : 'Concluir';
         chk.onclick = (e) => {
             e.stopPropagation();
-            this.toggleGoalItem(weekKey, task.id, sub ? sub.id : null);
+            this.toggleGoalItem(key, task.id, sub ? sub.id : null);
         };
         el.createSpan({ cls: 'kt-tb-goal-item-title', text: item.title || '(sem título)' });
         const mins = goalItemMinutes(item);
         if (mins > 0) el.createSpan({ cls: 'kt-goal-badge kt-goal-badge-time', text: formatMinutesToHours(mins) });
-        el.createSpan({ cls: 'kt-goal-xp-chip is-small', text: `+${goalItemXp(item)}` });
+        if (isStudyKey(key)) el.createSpan({ cls: 'kt-goal-xp-chip is-small', text: `+${goalItemXp(item)}` });
         el.title = 'Arraste para a grade de horários • Clique para editar';
-        el.onclick = () => this.editGoalItem(weekKey, task, sub);
-        this.makeGoalItemDraggable(el, weekKey, task, sub);
+        el.onclick = () => this.editGoalItem(key, task, sub);
+        this.makeGoalItemDraggable(el, key, task, sub);
     }
 
     // ----------------------------------------------------------
@@ -31686,6 +32342,8 @@ const DEFAULT_SETTINGS = {
     hiddenRemoteEvents: [],
     calendarEvents: [],
     weeklyGoals: {},
+    studies: null,
+    activeStudyId: null,
     timeblockSubView: 'day',
     timeblockHideWeekends: false,
     remoteCalendarAutoSyncMinutes: 15,
@@ -31750,6 +32408,13 @@ class KanbanTimelinePlugin extends obsidian.Plugin {
             id:       'open-kanban-timeline',
             name:     'Abrir Kanban Timeline',
             callback: () => this.activateView(),
+        });
+
+        this.addCommand({
+            id:       'open-project-links',
+            name:     'Abrir Documentos & Links dos Projetos',
+            hotkeys:  [{ modifiers: ['Mod', 'Shift'], key: 'p' }],
+            callback: () => new ProjectLinksModal(this.app, this).open(),
         });
 
         this.addCommand({
@@ -32193,6 +32858,9 @@ class KanbanTimelinePlugin extends obsidian.Plugin {
         }
         if (!this.settings.weeklyGoals || typeof this.settings.weeklyGoals !== 'object' || Array.isArray(this.settings.weeklyGoals)) {
             this.settings.weeklyGoals = {};
+        }
+        if (!Array.isArray(this.settings.studies)) {
+            this.settings.studies = migrateWeeklyGoalsToStudies(this.settings);
         }
         delete this.settings.ganttDaysMode;
         delete this.settings.cronogramaSubView;
