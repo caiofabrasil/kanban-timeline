@@ -20080,6 +20080,17 @@ kanban-plugin: basic
         return fin.months[key];
     }
 
+    getEffectiveExpenseValue(e) {
+        const val = (e && typeof e.value === 'number' && !isNaN(e.value)) ? e.value : 0;
+        if (e && e.splitData && Array.isArray(e.splitData.participants) && e.splitData.participants.length > 0) {
+            const settledAmt = e.splitData.participants
+                .filter(p => p && p.settled)
+                .reduce((sum, p) => sum + (p.amount || 0), 0);
+            return Math.max(0, Math.round((val - settledAmt) * 100) / 100);
+        }
+        return val;
+    }
+
     getInheritedInitialBalance(year, month) {
         const fin = this.plugin.settings.finances;
         const key = `${year}-${String(month).padStart(2, '0')}`;
@@ -20100,7 +20111,7 @@ kanban-plugin: basic
         if (prevData) {
             const prevInitial = this.getInheritedInitialBalance(prevYear, prevMonth);
             const prevInc = (prevData.income || []).reduce((acc, i) => acc + (i.value || 0), 0);
-            const prevExp = (prevData.expenses || []).reduce((acc, e) => acc + (e.value || 0), 0);
+            const prevExp = (prevData.expenses || []).reduce((acc, e) => acc + this.getEffectiveExpenseValue(e), 0);
             return prevInitial + prevInc - prevExp;
         }
 
@@ -20176,7 +20187,7 @@ kanban-plugin: basic
 
         // 2. Calculations
         const initialBal = this.getInheritedInitialBalance(selYear, selMonth);
-        const totalExpReal = (monthData.expenses || []).reduce((acc, e) => acc + (e.value || 0), 0);
+        const totalExpReal = (monthData.expenses || []).reduce((acc, e) => acc + this.getEffectiveExpenseValue(e), 0);
         const totalIncReal = (monthData.income || []).reduce((acc, i) => acc + (i.value || 0), 0);
         const finalBal = initialBal + totalIncReal - totalExpReal;
         const monthSavings = totalIncReal - totalExpReal;
@@ -20892,7 +20903,8 @@ kanban-plugin: basic
                     const partsSummary = exp.splitData.participants.map(p => `${p.name || 'Pessoa'}: ${this.formatFinCurrency(p.amount, curr)}${p.settled ? ' (✓)' : ''}`).join(' • ');
                     badge.setText(` • 👥 Cobrar: ${this.formatFinCurrency(pending, curr)} (${partsSummary})`);
                 } else {
-                    badge.setText(' • ✓ Cobrança quitada');
+                    const effVal = this.getEffectiveExpenseValue(exp);
+                    badge.setText(` • ✓ Cobrança quitada (sua parte: ${this.formatFinCurrency(effVal, curr)})`);
                 }
                 
                 badge.title = 'Clique para gerenciar cobranças e marcar como recebido';
@@ -21906,7 +21918,7 @@ kanban-plugin: basic
             const incList = mData.income || [];
             const expList = mData.expenses || [];
             const inc = incList.reduce((acc, i) => acc + (i.value || 0), 0);
-            const exp = expList.reduce((acc, e) => acc + (e.value || 0), 0);
+            const exp = expList.reduce((acc, e) => acc + this.getEffectiveExpenseValue(e), 0);
             const savings = inc - exp;
             
             if (mData.initialBalance != null) {
@@ -21933,7 +21945,7 @@ kanban-plugin: basic
             } else if (this.financesLineMetric.startsWith('cat:')) {
                 const targetCat = this.financesLineMetric.replace('cat:', '');
                 const catExp = expList.filter(e => (e.category || 'Outros') === targetCat);
-                val = catExp.reduce((acc, e) => acc + (e.value || 0), 0);
+                val = catExp.reduce((acc, e) => acc + this.getEffectiveExpenseValue(e), 0);
                 hasData = (catExp.length > 0);
             }
 
@@ -22210,7 +22222,7 @@ kanban-plugin: basic
 
         expenses.forEach(e => {
             const cat = e.category || 'Outros';
-            const val = e.value || 0;
+            const val = this.getEffectiveExpenseValue(e);
             expByCat[cat] = (expByCat[cat] || 0) + val;
             totalExp += val;
         });
@@ -22419,7 +22431,7 @@ kanban-plugin: basic
                 const norm = this.normalizeMerchantName(e.description);
                 if (!norm) return;
                 const normKey = norm.toLowerCase();
-                const val = e.value || 0;
+                const val = this.getEffectiveExpenseValue(e);
                 const cat = e.category || 'Outros';
 
                 if (!merchantMap[normKey]) {
@@ -22637,7 +22649,7 @@ kanban-plugin: basic
                 activeExpMonths++;
                 expList.forEach(e => {
                     const cat = e.category || 'Outros';
-                    avgExp[cat] = (avgExp[cat] || 0) + (e.value || 0);
+                    avgExp[cat] = (avgExp[cat] || 0) + this.getEffectiveExpenseValue(e);
                 });
             }
 
@@ -22660,7 +22672,7 @@ kanban-plugin: basic
                     activeExpMonths++;
                     expList.forEach(e => {
                         const cat = e.category || 'Outros';
-                        avgExp[cat] = (avgExp[cat] || 0) + (e.value || 0);
+                        avgExp[cat] = (avgExp[cat] || 0) + this.getEffectiveExpenseValue(e);
                     });
                 }
                 if (incList.length > 0) {
@@ -24275,7 +24287,7 @@ kanban-plugin: basic
         const expByCat = {};
         (monthData.expenses || []).forEach(e => {
             const cat = e.category || 'Outros';
-            expByCat[cat] = (expByCat[cat] || 0) + (e.value || 0);
+            expByCat[cat] = (expByCat[cat] || 0) + this.getEffectiveExpenseValue(e);
         });
 
         const allExpCats = Array.from(new Set([...(fin.categories || []), ...Object.keys(monthData.plannedExpenses || {}), ...Object.keys(expByCat)]));
